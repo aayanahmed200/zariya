@@ -728,11 +728,16 @@ def test_microphone_uses_recorded_wav_and_custom_accessible_language_dropdown():
 def test_urdu_uses_nastaliq_with_fallback_and_transcription_cost_is_disclosed():
     html = (ROOT / "webapp" / "templates" / "index.html").read_text(encoding="utf-8")
     css = (ROOT / "webapp" / "static" / "style.css").read_text(encoding="utf-8")
-    assert "Noto+Nastaliq+Urdu" in html
     assert "Noto+Sans+Arabic" in html
     assert "English and Urdu voice transcription" in html
     assert "browser's speech engine" in html
-    assert "--urdu:'Noto Nastaliq Urdu','Noto Sans Arabic',serif;" in css
+    # Urdu is set in the project-served Nastaliq face, limited to Arabic glyphs so
+    # Latin text in a mixed note keeps the UI font.
+    assert "--urdu:'Zariya Nastaliq','Noto Sans Arabic',serif;" in css
+    assert "src:url('/static/fonts/noto-nastaliq-urdu-arabic.woff2')" in css
+    assert "unicode-range:U+0600-06FF" in css
+    assert (ROOT / "webapp" / "static" / "fonts" / "noto-nastaliq-urdu-arabic.woff2").is_file()
+    assert (ROOT / "public" / "static" / "fonts" / "noto-nastaliq-urdu-arabic.woff2").is_file()
     # Nastaliq ink runs ~2.4x the font size, so Urdu needs the taller line boxes.
     assert "line-height:2.45" in css
     assert ".bubble.is-urdu{line-height:2.5" in css

@@ -26,7 +26,7 @@
   --font:'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
   --serif:'Lora',Georgia,serif;
   --mono:'IBM Plex Mono',monospace;
-  --urdu:'Noto Nastaliq Urdu','Noto Sans Arabic',serif;
+  --urdu:'Zariya Nastaliq','Noto Sans Arabic',serif;
 }
 [data-theme="dark"]{
   color-scheme:dark;
@@ -863,7 +863,7 @@ body{direction:ltr;text-align:left;background:var(--bg);color:var(--text)}
 .note-save-status.warning{color:var(--danger)}
 
 /* Zariya readability and interaction polish */
-:root{--urdu:'Noto Nastaliq Urdu','Noto Sans Arabic',serif;--ui-press:color-mix(in srgb,var(--accent) 11%,var(--surface))}
+:root{--urdu:'Zariya Nastaliq','Noto Sans Arabic',serif;--ui-press:color-mix(in srgb,var(--accent) 11%,var(--surface))}
 .urdu,[dir="rtl"]{font-family:var(--urdu);direction:rtl;text-align:right;line-height:1.85;font-weight:500;font-size:1.06em}
 #chat-input[dir="rtl"],#note-title-input[dir="rtl"],#note-body-input[dir="rtl"]{font-family:var(--urdu);font-size:17px;line-height:1.8;text-align:right}
 .bubble.is-urdu{font-family:var(--urdu);font-size:1.14em;line-height:1.95;font-weight:500;direction:rtl;text-align:right}
@@ -964,9 +964,9 @@ button:disabled,.btn:disabled,.qt-btn:disabled,.deck-action-btn:disabled{cursor:
   font-family:var(--urdu);
 }
 #chat-input.input-urdu,#note-title-input.input-urdu,#note-body-input.input-urdu,#note-tags-input.input-urdu{
-  font-family:var(--urdu)!important;
+  font-family:'Zariya Nastaliq',var(--font)!important;
   font-size:17px;
-  line-height:1.85;
+  line-height:2.45;
 }
 .note-card-title .urdu-run,.note-card-preview .urdu-run{font-size:1.06em}
 
@@ -1007,9 +1007,9 @@ button:disabled,.btn:disabled,.qt-btn:disabled,.deck-action-btn:disabled{cursor:
 
 /* Keep Urdu text legible in deck creation and custom instructions */
 #personaInput.input-urdu,.deck-front.input-urdu,.deck-back.input-urdu{
-  font-family:var(--urdu)!important;
+  font-family:'Zariya Nastaliq',var(--font)!important;
   font-size:16px;
-  line-height:1.85;
+  line-height:2.45;
 }
 .deck-form-card input[dir="rtl"],.deck-form-card textarea[dir="rtl"]{text-align:right}
 
@@ -1893,3 +1893,28 @@ body.sb-collapsed .new-chat-btn{margin-top:12px}
 #view-chat.empty-chat .empty-hero .urdu-line{font-size:clamp(23px,2.3vw,29px);line-height:2.45;color:var(--text);margin:0 0 8px;text-align:center}
 #chat-input[dir="rtl"],#note-title-input[dir="rtl"],#note-body-input[dir="rtl"]{font-size:17px;line-height:2.5;padding-block:4px}
 .voice-dropdown-menu button span[lang="ur"]{font:500 16px/2.45 var(--urdu)}
+
+/* ---------- Urdu in the notepad and flashcards ---------- */
+/* Note editor: the Urdu title keeps its display size and only gets the taller box the script needs */
+#note-title-input.input-urdu{font-size:26px;line-height:2.4;height:auto;padding-block:3px}
+#note-tags-input.input-urdu{font-size:14px;line-height:2.3;height:auto;min-height:38px}
+/* Sidebar rows clip with overflow:hidden, so only the rows that hold Urdu grow */
+.note-card-title:has(.urdu-run),.note-card-preview:has(.urdu-run){line-height:2.45}
+.note-card-title .urdu-run,.note-card-preview .urdu-run{line-height:inherit;font-size:1.12em}
+/* Study card: nastaliq needs real size inside a 300px card, and long answers stay in the card */
+.flip-face.is-urdu{font-size:clamp(20px,2vw,25px);line-height:2.4}
+.flip-face.is-urdu .urdu-run{font-size:1em;line-height:inherit}
+.flip-face{overflow-y:auto;overscroll-behavior:contain}
+.quiz-question.is-urdu{font-family:var(--urdu);font-size:clamp(19px,1.7vw,23px);line-height:2.35;font-weight:500}
+.quiz-option.is-urdu{font-size:16px;line-height:2.3}
+
+/* ---------- Nastaliq served from the project, Arabic glyphs only ---------- */
+@font-face{
+  font-family:'Zariya Nastaliq';
+  font-style:normal;
+  font-weight:400 700;
+  font-display:swap;
+  src:url('/static/fonts/noto-nastaliq-urdu-arabic.woff2') format('woff2');
+  unicode-range:U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+#note-body-input.input-urdu{line-height:2.45}
