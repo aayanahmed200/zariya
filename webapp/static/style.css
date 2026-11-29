@@ -1986,3 +1986,6 @@ mark{padding:0 1px;border-radius:3px;background:color-mix(in srgb,var(--accent) 
 .start-steps .btn{flex:0 0 auto;min-height:34px}
 @media(max-width:560px){.start-steps li{flex-direction:column;align-items:stretch}.start-steps .btn{width:100%}}
 .theme-row{flex-wrap:wrap}
+/* Undo toast: sit above the chat composer instead of covering it. */
+.toast-host{bottom:calc(24px + var(--toast-offset,0px))}
+@media(max-width:520px){.toast-host{bottom:calc(14px + env(safe-area-inset-bottom,0px) + var(--toast-offset,0px))}}

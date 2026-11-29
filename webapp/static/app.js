@@ -741,6 +741,8 @@ function showToast(message, actionLabel, onAction){
     host.className = 'toast-host';
     document.body.appendChild(host);
   }
+  const dock = document.querySelector('#view-chat.active .chat-dock');
+  host.style.setProperty('--toast-offset', dock ? dock.offsetHeight + 12 + 'px' : '0px');
   host.innerHTML = '';
   const toast = document.createElement('div');
   toast.className = 'toast';
