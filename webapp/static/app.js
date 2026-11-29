@@ -2533,11 +2533,33 @@ const responsePresetDropdown=document.getElementById('responsePresetDropdown');
 const responsePresetTrigger=document.getElementById('responsePresetTrigger');
 const responsePresetMenu=document.getElementById('responsePresetMenu');
 const responsePresetOptions=[...document.querySelectorAll('[data-response-style]')];
+function positionResponsePresetMenu(){
+  if(responsePresetMenu.hidden) return;
+  const rect=responsePresetTrigger.getBoundingClientRect();
+  const margin=12, preferred=252;
+  const width=Math.max(180,Math.min(preferred,window.innerWidth-margin*2));
+  responsePresetMenu.style.width=width+'px';
+  responsePresetMenu.style.maxHeight='';
+  const height=responsePresetMenu.offsetHeight;
+  const roomBelow=window.innerHeight-rect.bottom-margin-8;
+  const roomAbove=rect.top-margin-8;
+  const below=roomBelow>=height||roomBelow>=roomAbove;
+  const room=Math.max(120,below?roomBelow:roomAbove);
+  responsePresetMenu.style.maxHeight=Math.round(room)+'px';
+  const top=below?rect.bottom+8:Math.max(margin,rect.top-8-Math.min(height,room));
+  const left=Math.max(margin,Math.min(rect.right-width,window.innerWidth-width-margin));
+  responsePresetMenu.style.left=Math.round(left)+'px';
+  responsePresetMenu.style.top=Math.round(top)+'px';
+}
 function setResponsePresetMenuOpen(open){
   responsePresetDropdown.classList.toggle('open',open);
   responsePresetMenu.hidden=!open;
   responsePresetTrigger.setAttribute('aria-expanded',String(open));
+  if(open) positionResponsePresetMenu();
 }
+window.addEventListener('resize',positionResponsePresetMenu);
+const responsePresetScroller=document.getElementById('settings-body');
+if(responsePresetScroller) responsePresetScroller.addEventListener('scroll',positionResponsePresetMenu,{passive:true});
 responsePresetTrigger.addEventListener('click',()=>{
   setResponsePresetMenuOpen(responsePresetMenu.hidden);
 });
