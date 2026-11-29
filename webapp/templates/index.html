@@ -30,9 +30,10 @@
 <meta name="twitter:description" content="A free Urdu and English workspace for hosted AI chat, notes and flashcards. No local model installation required.">
 <meta name="twitter:image" content="https://zariyas.vercel.app/static/logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preload" as="font" type="font/woff2" href="/static/fonts/noto-nastaliq-urdu-arabic.woff2" crossorigin>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Lora:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20261127-35">
+<link rel="stylesheet" href="/static/style.css?v=20261127-36">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -76,7 +77,7 @@
 
     <label class="sb-search" for="sessSearch">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7.5"/><path d="m16.5 16.5 4 4"/></svg>
-      <input id="sessSearch" type="search" placeholder="Search conversations" autocomplete="off">
+      <input id="sessSearch" type="search" placeholder="Search chats, notes, decks" autocomplete="off">
     </label>
 
     <nav class="nav">
@@ -91,6 +92,7 @@
       <button class="nav-item" type="button" data-view="flashcards">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="15" height="13" rx="2"/><path d="M7 3h13a1 1 0 0 1 1 1v12M7 10h7M7 14h4"/></svg>
         <span>Flashcards</span>
+        <span class="nav-badge" id="flashcardsDueBadge" hidden></span>
       </button>
     </nav>
 
@@ -148,6 +150,8 @@
           </div>
         </div>
       </div>
+
+      <button class="jump-latest" id="jumpLatestBtn" type="button" hidden>Jump to latest</button>
 
       <div class="chat-dock">
         <div id="composer">
@@ -256,6 +260,7 @@
             <button class="settings-rail-item" type="button" data-settings-target="settings-hosted">Hosted AI</button>
             <button class="settings-rail-item" type="button" data-settings-target="settings-learning">Learning</button>
             <button class="settings-rail-item" type="button" data-settings-target="settings-search">Web search</button>
+            <button class="settings-rail-item" type="button" data-settings-target="settings-start">Getting started</button>
           </nav>
           <div class="settings-pane" id="settingsPane">
           <div class="setting-group" id="settings-account">
@@ -273,10 +278,34 @@
                   <button class="btn" id="importWorkspaceBtn" type="button">Restore backup</button>
                   <input id="importWorkspaceFile" type="file" accept="application/json,.json" hidden>
                 </div>
+                <span class="storage-usage" id="storageUsage"></span>
                 <span class="storage-status" id="storageStatus" role="status" aria-live="polite">Changes are saved automatically on this device.</span>
               </div>
             </div>
           </div>
+
+          <div class="setting-group" id="settings-start">
+            <div class="setting-heading">
+              <div><h3>Getting started</h3><p class="desc">Three moves that make Zariya useful.</p></div>
+            </div>
+            <div class="setting-content">
+              <ol class="start-steps">
+                <li>
+                  <div><strong>Ask in English or Urdu</strong><span>Replies come back in the language you used.</span></div>
+                  <button class="btn" type="button" data-start="chat">Open chat</button>
+                </li>
+                <li>
+                  <div><strong>Save what matters as a note</strong><span>Notes sit next to your chats and stay on this device.</span></div>
+                  <button class="btn" type="button" data-start="note">New note</button>
+                </li>
+                <li>
+                  <div><strong>Turn it into flashcards</strong><span>Review with spaced repetition, or quiz yourself.</span></div>
+                  <button class="btn" type="button" data-start="deck">New deck</button>
+                </li>
+              </ol>
+            </div>
+          </div>
+
 
           <div class="setting-group" id="settings-appearance">
             <div class="setting-heading">
@@ -284,10 +313,11 @@
             </div>
             <div class="setting-content">
               <div class="setting-row">
-                <div><label>Theme</label><div class="sub">Light or dark interface</div></div>
+                <div><label>Theme</label><div class="sub">Follow your device, or pick one</div></div>
                 <div class="theme-row">
                   <button class="theme-opt active" type="button" data-theme-opt="light" aria-pressed="true">Light</button>
                   <button class="theme-opt" type="button" data-theme-opt="dark" aria-pressed="false">Dark</button>
+                  <button class="theme-opt" type="button" data-theme-opt="system" aria-pressed="false">System</button>
                 </div>
               </div>
               <div class="setting-row avatar-row">
@@ -440,7 +470,7 @@
 </div>
 <script src="/static/workspace-sync.js?v=20261122-6"></script>
 <script src="/static/sse.js?v=20261122-4"></script>
-<script src="/static/app.js?v=20261127-18"></script>
+<script src="/static/app.js?v=20261127-26"></script>
 <script>
   window.va = window.va || function () {
     (window.vaq = window.vaq || []).push(arguments);

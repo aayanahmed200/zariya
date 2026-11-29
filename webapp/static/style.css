@@ -1899,7 +1899,6 @@ body.sb-collapsed .new-chat-btn{margin-top:12px}
 #note-title-input.input-urdu{font-size:26px;line-height:2.4;height:auto;padding-block:3px}
 #note-tags-input.input-urdu{font-size:14px;line-height:2.3;height:auto;min-height:38px}
 /* Sidebar rows clip with overflow:hidden, so only the rows that hold Urdu grow */
-.note-card-title:has(.urdu-run),.note-card-preview:has(.urdu-run){line-height:2.45}
 .note-card-title .urdu-run,.note-card-preview .urdu-run{line-height:inherit;font-size:1.12em}
 /* Study card: nastaliq needs real size inside a 300px card, and long answers stay in the card */
 .flip-face.is-urdu{font-size:clamp(20px,2vw,25px);line-height:2.4}
@@ -1918,3 +1917,78 @@ body.sb-collapsed .new-chat-btn{margin-top:12px}
   unicode-range:U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
 }
 #note-body-input.input-urdu{line-height:2.45}
+
+/* ---------- 2026-11-29 polish pass: undo, search, legibility, study ---------- */
+#app{height:var(--app-height,100dvh)}
+:root{--muted:#6c7a71}
+[data-theme="dark"]{--muted:#94a79b}
+
+/* Undo toast */
+.toast-host{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1200;display:flex;justify-content:center;width:min(440px,calc(100vw - 32px));pointer-events:none}
+.toast{pointer-events:auto;display:flex;align-items:center;gap:12px;padding:11px 12px 11px 16px;background:var(--text);color:var(--bg);border-radius:12px;box-shadow:0 12px 28px rgba(20,30,24,.24);font-size:13px;animation:toast-in .18s ease}
+.toast.leaving{opacity:0;transform:translateY(6px);transition:opacity .18s ease,transform .18s ease}
+.toast-text{flex:1;min-width:0}
+.toast-action{min-height:30px;padding:0 12px;border:1px solid currentColor;border-radius:8px;background:transparent;color:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.toast-action:hover{background:color-mix(in srgb,currentColor 14%,transparent)}
+.toast-close{width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:inherit;font-size:16px;line-height:1;cursor:pointer;opacity:.7}
+.toast-close:hover{opacity:1}
+@keyframes toast-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(max-width:520px){.toast-host{bottom:calc(14px + env(safe-area-inset-bottom,0px))}}
+@media(prefers-reduced-motion:reduce){.toast{animation:none}.toast.leaving{transition:none}}
+
+/* Search: notes and deck hits, and the match inside a chat */
+.sb-hit{display:flex;flex-direction:column;align-items:flex-start;gap:1px}
+.sb-hit .sess-title{font-weight:650}
+.sb-hit-meta{max-width:100%;overflow:hidden;color:var(--muted);font-size:11.5px;line-height:1.5;text-overflow:ellipsis;white-space:nowrap}
+mark{padding:0 1px;border-radius:3px;background:color-mix(in srgb,var(--accent) 26%,transparent);color:inherit}
+.bubble.search-hit{outline:2px solid var(--accent);outline-offset:3px;transition:outline-color .25s ease}
+
+/* Jump to latest */
+.jump-latest{position:absolute;left:50%;bottom:112px;z-index:30;transform:translateX(-50%);min-height:32px;padding:0 15px;border:1px solid var(--border-strong);border-radius:999px;background:var(--surface);color:var(--text);font-size:12px;font-weight:650;box-shadow:var(--shadow-soft);cursor:pointer}
+.jump-latest:hover{background:var(--surface-soft)}
+.jump-latest[hidden]{display:none}
+@media(max-width:700px){.jump-latest{bottom:104px}}
+
+/* Due count on the Flashcards nav item */
+.nav-badge{min-width:18px;height:18px;margin-left:auto;padding:0 5px;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;background:var(--accent);color:#fff;font-size:10.5px;font-weight:700;line-height:1}
+.nav-badge[hidden]{display:none}
+
+/* Study: show what each grade schedules */
+.study-grades .sc-btn{min-width:86px;padding:6px 14px;display:inline-flex;flex-direction:column;align-items:center;gap:1px;line-height:1.35}
+.sc-btn small{display:block;color:var(--muted);font-size:10.5px;font-weight:500;letter-spacing:0}
+.study-grades .sc-btn.again small{color:var(--danger)}
+.study-grades .sc-btn.known small{color:var(--success)}
+
+/* Legibility floor: nothing below 11px in dense chrome */
+.deck-action-btn{min-height:32px;font-size:11px}
+.deck-card p{font-size:12px}
+.note-card-preview{font-size:12px}
+.note-card-tags span,.deck-card-tags span{font-size:11px}
+.setting-row label{font-size:12px}
+.setting-row .sub,.setting-heading .desc{font-size:11px;line-height:1.5}
+.study-progress-text{font-size:11.5px}
+.sb-search input{font-size:13px}
+.sb-sessions-label{font-size:10.5px}
+.sess-empty{font-size:12px}
+.deck-form-card-head span{font-size:11.5px}
+.quiz-option{font-size:14px}
+.quiz-feedback{font-size:12.5px}
+
+/* One rhythm in the notes rail, Urdu rows and Latin rows alike */
+.note-card-title,.note-card-preview{line-height:2.45}
+
+/* Quiz states from tokens so dark mode keeps its contrast */
+.quiz-option.correct{background:color-mix(in srgb,var(--success) 12%,var(--surface));border-color:var(--success);color:var(--success)}
+.quiz-option.wrong{background:color-mix(in srgb,var(--danger) 12%,var(--surface));border-color:var(--danger);color:var(--danger)}
+.quiz-feedback.correct{background:color-mix(in srgb,var(--success) 10%,var(--surface))}
+.quiz-feedback.wrong{background:color-mix(in srgb,var(--danger) 10%,var(--surface))}
+
+/* Storage usage + Getting started */
+.storage-usage{display:block;margin-top:2px;color:var(--muted);font-size:11.5px}
+.start-steps{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.start-steps li{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 12px;border:1px solid var(--border);border-radius:11px;background:var(--surface-soft)}
+.start-steps strong{display:block;font-size:12.5px;color:var(--text)}
+.start-steps span{display:block;margin-top:2px;color:var(--muted);font-size:11.5px;line-height:1.5}
+.start-steps .btn{flex:0 0 auto;min-height:34px}
+@media(max-width:560px){.start-steps li{flex-direction:column;align-items:stretch}.start-steps .btn{width:100%}}
+.theme-row{flex-wrap:wrap}

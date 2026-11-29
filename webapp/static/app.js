@@ -427,6 +427,7 @@ async function loadServerState(){
   notes = Array.isArray(state.notes) ? state.notes : [];
   decks = Array.isArray(state.decks) ? state.decks : [];
   decks.forEach(d=> (Array.isArray(d.cards) ? d.cards : []).forEach(migrateCardForSpacedRepetition));
+  updateDueBadge();
   currentSessionId = sessions.length ? sessions[0].id : null;
 
   const storageCopy = (me.signedIn && serverConfig.supabaseConfigured)
@@ -540,8 +541,20 @@ function renderAvatarPicker(){
     button.setAttribute('aria-pressed', String(selected));
   });
 }
+const mediaPrefersDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function resolvedTheme(){
+  if(uiPrefs.theme==='system') return (mediaPrefersDark && mediaPrefersDark.matches) ? 'dark' : 'light';
+  return uiPrefs.theme==='dark' ? 'dark' : 'light';
+}
 function applyUiPrefs(){
-  document.documentElement.setAttribute('data-theme', uiPrefs.theme);
+  const theme = resolvedTheme();
+  document.documentElement.setAttribute('data-theme', theme);
+  if(mediaPrefersDark && !mediaPrefersDark.__zariyaBound){
+    mediaPrefersDark.__zariyaBound = true;
+    const onSchemeChange = ()=>{ if(uiPrefs.theme==='system') applyUiPrefs(); };
+    if(mediaPrefersDark.addEventListener) mediaPrefersDark.addEventListener('change', onSchemeChange);
+    else if(mediaPrefersDark.addListener) mediaPrefersDark.addListener(onSchemeChange);
+  }
   applyWorkspaceAvatar();
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
   if(themeColorMeta){
@@ -610,6 +623,20 @@ function updateStatusPill(){
       : 'The assistant is unavailable right now. Your saved chats are still here.';
   }
 }
+function updateStorageUsage(){
+  const el = document.getElementById('storageUsage');
+  if(!el) return;
+  let bytes = 0;
+  try{ bytes = new Blob([JSON.stringify(state || {})]).size; }catch(error){ bytes = 0; }
+  const kb = bytes / 1024;
+  const size = kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(kb)) + ' KB';
+  const chatCount = sessions.length;
+  const noteCount = notes.length;
+  const deckCount = decks.length;
+  el.textContent = size + ' stored · ' + chatCount + ' chat' + (chatCount===1?'':'s')
+    + ' · ' + noteCount + ' note' + (noteCount===1?'':'s')
+    + ' · ' + deckCount + ' deck' + (deckCount===1?'':'s');
+}
 function renderAccountUI(){
   const sbAvatar=document.getElementById('sbProfileAvatar');
   const sbName=document.getElementById('sbProfileName');
@@ -660,8 +687,8 @@ function switchView(name, opts){
   document.getElementById('quickTools').style.display = name==='chat' ? '' : 'none';
   closeSidebarMobile();
   if(name==='notepad') renderNotesList();
-  if(name==='flashcards') renderDeckGrid();
-  if(name==='settings') renderAccountUI();
+  if(name==='flashcards'){ renderDeckGrid(); updateDueBadge(); }
+  if(name==='settings'){ renderAccountUI(); updateStorageUsage(); }
   // Keep the URL in step so Back, Forward, refresh and shared links reopen
   // the same view instead of always dropping the visitor into chat.
   if(!(opts && opts.fromHistory) && name !== currentViewName){
@@ -698,6 +725,57 @@ document.getElementById('hamburgerBtn').addEventListener('click', ()=>{
 document.getElementById('sbScrim').addEventListener('click', closeSidebarMobile);
 document.addEventListener('keydown', event=>{ if(event.key === 'Escape') closeSidebarMobile(); });
 
+/* ============ TOASTS (used for undo) ============ */
+let toastDismisser = null;
+function undeleteItem(kind, id){
+  if(!kind || !id) return;
+  try{
+    const key = localWorkspaceStateKey();
+    const previous = LS.get(key, null);
+    if(!previous || !previous._deleted || !Array.isArray(previous._deleted[kind])) return;
+    previous._deleted[kind] = previous._deleted[kind].filter(entry=>entry && entry.id !== id);
+    LS.set(key, previous);
+  }catch(error){ /* undo still works in memory if browser storage is full */ }
+}
+function showToast(message, actionLabel, onAction){
+  let host = document.getElementById('toastHost');
+  if(!host){ host = document.createElement('div'); host.id='toastHost'; host.className='toast-host'; document.body.appendChild(host); }
+  if(toastDismisser) toastDismisser();
+  host.innerHTML = '';
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.setAttribute('role','status');
+  const text = document.createElement('span');
+  text.className = 'toast-text';
+  text.textContent = message;
+  toast.appendChild(text);
+  let timer = null;
+  const dismiss = ()=>{
+    if(timer) clearTimeout(timer);
+    toast.classList.add('leaving');
+    window.setTimeout(()=>{ if(toast.isConnected) toast.remove(); if(toastDismisser===dismiss) toastDismisser=null; }, 180);
+  };
+  if(actionLabel && typeof onAction === 'function'){
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'toast-action';
+    action.textContent = actionLabel;
+    action.addEventListener('click', ()=>{ dismiss(); onAction(); });
+    toast.appendChild(action);
+  }
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.setAttribute('aria-label','Dismiss');
+  close.textContent = '×';
+  close.addEventListener('click', dismiss);
+  toast.appendChild(close);
+  host.appendChild(toast);
+  toastDismisser = dismiss;
+  timer = window.setTimeout(dismiss, 9000);
+  return dismiss;
+}
+
 /* ============ SESSIONS ============ */
 function newSession(){
   if(isGenerating) stopGenerating();
@@ -711,10 +789,18 @@ function deleteSession(id, ev){
   ev.stopPropagation();
   if(isGenerating && id===currentSessionId) stopGenerating();
   const target = sessions.find(s=>s.id===id);
-  if(!confirm('Delete "'+((target&&target.title)||'this chat')+'"? This cannot be undone.')) return;
+  if(!target) return;
+  const index = sessions.indexOf(target);
   sessions = sessions.filter(s=>s.id!==id);
   if(currentSessionId===id) currentSessionId = sessions.length? sessions[0].id : null;
   saveServerState(); renderSessionList(); renderChat();
+  showToast('Chat deleted', 'Undo', ()=>{
+    undeleteItem('sessions', target.id);
+    sessions.splice(Math.min(index, sessions.length), 0, target);
+    currentSessionId = target.id;
+    switchView('chat');
+    saveServerState(); renderSessionList(); renderChat();
+  });
 }
 function sessionTimestamp(session){
   const value = Number(session && (session.updatedAt || session.createdAt));
@@ -778,6 +864,7 @@ function renderSessionList(){
       switchView('chat');
       renderSessionList();
       renderChat();
+      jumpToMatch(document.getElementById('sessSearch').value);
     });
     div.addEventListener('keydown', (e)=>{
       if(e.target !== div) return;
@@ -787,7 +874,107 @@ function renderSessionList(){
     wrap.appendChild(div);
   });
 }
-document.getElementById('sessSearch').addEventListener('input', renderSessionList);
+document.getElementById('sessSearch').addEventListener('input', ()=>{ renderSessionList(); renderSearchExtras(); });
+document.getElementById('sessSearch').addEventListener('keydown', (e)=>{
+  if(e.key==='Enter'){
+    e.preventDefault();
+    const first = document.querySelector('#sessList .sess-item, #sessList .sb-hit');
+    if(first) first.click();
+  }
+});
+
+function searchTerm(){ const el=document.getElementById('sessSearch'); return el ? el.value.trim() : ''; }
+function snippetAround(text, needle, span){
+  const body = String(text||'');
+  const i = body.toLowerCase().indexOf(String(needle).toLowerCase());
+  if(i < 0) return body.slice(0, span || 90);
+  const start = Math.max(0, i - 24);
+  return (start ? '…' : '') + body.slice(start, start + (span || 90));
+}
+function highlightMatch(text, term){
+  const safe = escapeHtml(String(text||''));
+  const needle = escapeHtml(String(term||''));
+  if(!needle) return safe;
+  const i = safe.toLowerCase().indexOf(needle.toLowerCase());
+  if(i < 0) return safe;
+  return safe.slice(0, i) + '<mark>' + safe.slice(i, i + needle.length) + '</mark>' + safe.slice(i + needle.length);
+}
+function jumpToMatch(query){
+  const term = String(query||'').trim();
+  if(term.length < 2) return false;
+  const needle = term.toLowerCase();
+  const bubbles = Array.from(document.querySelectorAll('#chat-inner .bubble'));
+  const hit = bubbles.find(b => b.textContent.toLowerCase().includes(needle));
+  if(!hit) return false;
+  const scroller = document.getElementById('chat-scroll');
+  hit.classList.add('search-hit');
+  const top = hit.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 110;
+  scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  window.setTimeout(()=>hit.classList.remove('search-hit'), 2600);
+  return true;
+}
+function openNoteAtMatch(id, term){
+  openNote(id);
+  const needle = String(term||'').toLowerCase();
+  const body = document.getElementById('note-body-input');
+  const title = document.getElementById('note-title-input');
+  let field = body;
+  let idx = body.value.toLowerCase().indexOf(needle);
+  if(idx < 0){ field = title; idx = title.value.toLowerCase().indexOf(needle); }
+  if(idx >= 0){ field.focus(); field.setSelectionRange(idx, idx + needle.length); }
+}
+function renderSearchExtras(){
+  const wrap = document.getElementById('sessList');
+  if(!wrap) return;
+  wrap.querySelectorAll('.sb-search-extra').forEach(el=>el.remove());
+  const term = searchTerm();
+  if(term.length < 2) return;
+  const q = term.toLowerCase();
+  const noteHits = notes
+    .filter(n => ((n.title||'') + ' ' + (n.body||'')).toLowerCase().includes(q))
+    .slice(0, 5);
+  const deckHits = decks
+    .filter(d => (d.name||'').toLowerCase().includes(q) || (d.cards||[]).some(c => ((c.front||'') + ' ' + (c.back||'')).toLowerCase().includes(q)))
+    .slice(0, 5);
+  if(!noteHits.length && !deckHits.length) return;
+  const frag = document.createDocumentFragment();
+  const addGroup = (labelText, rows)=>{
+    const label = document.createElement('div');
+    label.className = 'sb-sessions-label sb-search-extra';
+    label.textContent = labelText;
+    frag.appendChild(label);
+    rows.forEach(row=>frag.appendChild(row));
+  };
+  if(noteHits.length){
+    addGroup('Notes', noteHits.map(n=>{
+      const row = document.createElement('div');
+      row.className = 'sess-item sb-hit sb-search-extra';
+      row.tabIndex = 0;
+      row.setAttribute('role','button');
+      row.innerHTML = '<span class="sess-title">' + highlightMatch(n.title || 'Untitled', term) + '</span>'
+        + '<span class="sb-hit-meta">' + highlightMatch(snippetAround((n.body||n.title||''), term), term) + '</span>';
+      const open = ()=>{ switchView('notepad'); openNoteAtMatch(n.id, term); };
+      row.addEventListener('click', open);
+      row.addEventListener('keydown', (e)=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); open(); } });
+      return row;
+    }));
+  }
+  if(deckHits.length){
+    addGroup('Flashcard decks', deckHits.map(d=>{
+      const row = document.createElement('div');
+      row.className = 'sess-item sb-hit sb-search-extra';
+      row.tabIndex = 0;
+      row.setAttribute('role','button');
+      row.innerHTML = '<span class="sess-title">' + highlightMatch(d.name || 'Untitled deck', term) + '</span>'
+        + '<span class="sb-hit-meta">' + (d.cards||[]).length + ' card' + (((d.cards||[]).length===1)?'':'s') + '</span>';
+      const open = ()=>{ switchView('flashcards'); if((d.cards||[]).length) openDeck(d.id); };
+      row.addEventListener('click', open);
+      row.addEventListener('keydown', (e)=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); open(); } });
+      return row;
+    }));
+  }
+  wrap.appendChild(frag);
+}
 document.getElementById('newChatBtn').addEventListener('click', newSession);
 
 /* Sidebar rail */
@@ -814,6 +1001,33 @@ document.addEventListener('keydown', e=>{
   }
   if(e.key==='Escape') closeSidebarMobile();
 });
+/* iOS never resizes the layout viewport for the keyboard, so track the visual one. */
+(function trackViewport(){
+  const root = document.documentElement;
+  let lastHeight = window.innerHeight;
+  const sync = ()=>{
+    const vv = window.visualViewport;
+    const base = Math.round(window.innerHeight || root.clientHeight || 0);
+    const height = Math.round(vv ? vv.height : base) || base;
+    if(!height || !base || height >= base){
+      root.style.removeProperty('--app-height');
+    } else {
+      root.style.setProperty('--app-height', height + 'px');
+    }
+    if(lastHeight - height > 120){
+      const scroller = document.getElementById('chat-scroll');
+      if(scroller) scroller.scrollTop = scroller.scrollHeight;
+    }
+    lastHeight = height;
+  };
+  sync();
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize', sync);
+    window.visualViewport.addEventListener('scroll', sync);
+  }
+  window.addEventListener('resize', sync);
+  window.addEventListener('orientationchange', ()=>window.setTimeout(sync, 250));
+})();
 
 
 /* ============ CHAT RENDER ============ */
@@ -873,8 +1087,7 @@ function renderBubble(m, idx, isLast){
   } else {
     row.innerHTML = '<img class="avatar-logo" src="/static/logo.png" alt=""><div class="bubble-col assistant-col"><div class="bubble assistant '+urduClass+'" dir="auto">'+(m.html || renderMarkdown(m.content))+'</div>'+
       (uiPrefs.showTimestamps ? '<div class="msg-meta">'+(m.ts||'')+'</div>' : '')+
-      '<div class="msg-actions"><button class="ghost-btn" data-act="copy">Copy</button><button class="ghost-btn" data-act="speak">Read aloud</button><button class="ghost-btn" data-act="up" title="Good answer">Helpful</button><button class="ghost-btn" data-act="down" title="Not helpful">Not helpful</button>'+
-      (isLast?'<button class="ghost-btn" data-act="regen">Regenerate</button>':'')+'</div></div>';
+      '<div class="msg-actions"><button class="ghost-btn" data-act="copy">Copy</button><button class="ghost-btn" data-act="speak">Read aloud</button><button class="ghost-btn" data-act="up" title="Good answer">Helpful</button><button class="ghost-btn" data-act="down" title="Not helpful">Not helpful</button><button class="ghost-btn" data-act="regen">Regenerate</button></div></div>';
     row.querySelector('[data-act="copy"]').addEventListener('click', event=>copyMessageContent(event.currentTarget,m.content));
     row.querySelector('[data-act="speak"]').addEventListener('click', event=>{
       const button=event.currentTarget;
@@ -885,7 +1098,7 @@ function renderBubble(m, idx, isLast){
       }
     });
     const regen = row.querySelector('[data-act="regen"]');
-    if(regen) regen.addEventListener('click', regenerateLast);
+    if(regen) regen.addEventListener('click', ()=>regenerateAt(idx));
     const upBtn = row.querySelector('[data-act="up"]');
     if(upBtn) upBtn.addEventListener('click', ()=>sendFeedback(idx, 'up', upBtn));
     const downBtn = row.querySelector('[data-act="down"]');
@@ -1139,6 +1352,13 @@ function stopGenerating(){
   removeThinking();
   setGenerating(false);
   if(currentSessionId===generation.session.id) renderChat();
+}
+function regenerateAt(idx){
+  if(isGenerating) return;
+  const session = currentSession(); if(!session) return;
+  if(!session.messages[idx] || session.messages[idx].role !== 'assistant') return;
+  session.messages = session.messages.slice(0, idx);
+  saveServerState(); renderChat(); respondTo(session);
 }
 function regenerateLast(){
     if(isGenerating) return;
@@ -1748,12 +1968,20 @@ document.getElementById('createFirstNoteBtn').addEventListener('click', ()=>{
 document.getElementById('deleteNoteBtn').addEventListener('click', ()=>{
   if(!currentNoteId) return;
   const n = notes.find(n=>n.id===currentNoteId);
-  if(!confirm('Delete "'+((n&&n.title)||'this note')+'"? This cannot be undone.')) return;
+  if(!n) return;
+  const index = notes.indexOf(n);
   notes = notes.filter(n=>n.id!==currentNoteId);
   currentNoteId = null;
   activeNoteTagFilter = null;
   saveServerState();
   renderNotesList();
+  showToast('Note deleted', 'Undo', ()=>{
+    undeleteItem('notes', n.id);
+    notes.splice(Math.min(index, notes.length), 0, n);
+    activeNoteTagFilter = null;
+    saveServerState();
+    openNote(n.id);
+  });
 });
 let noteTitleSaveTimer, noteBodySaveTimer;
 document.getElementById('note-title-input').addEventListener('input', ()=>{
@@ -1870,23 +2098,49 @@ function sm2Grade(card, quality){
   card.reps = card.reps || 0;
   card.ease = card.ease || 2.5;
   card.interval = card.interval || 0;
+  const days = nextInterval(card, quality);
   if(quality < 3){
     card.reps = 0;
-    card.interval = 1;
+    card.interval = 0;
   } else {
     card.reps += 1;
-    if(card.reps === 1) card.interval = 1;
-    else if(card.reps === 2) card.interval = 6;
-    else card.interval = Math.round(card.interval * card.ease);
+    card.interval = Math.max(1, Math.round(days));
     card.ease = Math.max(1.3, card.ease + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)));
   }
   const due = new Date();
-  due.setDate(due.getDate() + card.interval);
+  due.setTime(due.getTime() + days * 86400000);
   card.due = due.toISOString();
   card.known = quality >= 3;
   return card;
 }
 function cardsDue(cards){ return cards.filter(c=> new Date(c.due||0) <= new Date()); }
+function nextInterval(card, quality){
+  if(quality < 3) return 10 / 1440;
+  const ease = Number.isFinite(card.ease) ? card.ease : 2.5;
+  const reps = card.reps || 0;
+  const interval = card.interval || 0;
+  const nextReps = reps + 1;
+  if(nextReps === 1) return quality >= 5 ? 3 : 1;
+  if(nextReps === 2) return quality >= 5 ? 8 : (quality === 3 ? 3 : 6);
+  const factor = quality === 3 ? 0.8 : (quality >= 5 ? 1.15 : 1);
+  return Math.max(1, Math.round(interval * ease * factor));
+}
+function formatInterval(days){
+  if(days < 1) return Math.max(1, Math.round(days * 1440)) + ' min';
+  const d = Math.round(days);
+  if(d === 1) return 'in 1 day';
+  if(d < 30) return 'in ' + d + ' days';
+  if(d < 365) return 'in ' + Math.round(d / 30) + ' mo';
+  return 'in ' + (Math.round(d / 36.5) / 10) + ' yr';
+}
+function updateDueBadge(){
+  const badge = document.getElementById('flashcardsDueBadge');
+  if(!badge) return;
+  let due = 0;
+  decks.forEach(d=>{ due += cardsDue((d.cards||[]).map(migrateCardForSpacedRepetition)).length; });
+  badge.textContent = due > 99 ? '99+' : String(due);
+  badge.hidden = due === 0;
+}
 
 
 /* ============ FLASHCARDS ============ */
@@ -1956,10 +2210,15 @@ function renameDeck(id){
 }
 function deleteDeck(id){
   const deck = decks.find(d=>d.id===id); if(!deck) return;
-  if(!confirm('Delete deck "'+deck.name+'"? This cannot be undone.')) return;
+  const index = decks.indexOf(deck);
   decks = decks.filter(d=>d.id!==id);
   if(currentDeckId===id) currentDeckId = null;
   saveServerState(); renderDeckGrid();
+  showToast('Deck deleted', 'Undo', ()=>{
+    undeleteItem('decks', deck.id);
+    decks.splice(Math.min(index, decks.length), 0, deck);
+    saveServerState(); renderDeckGrid();
+  });
 }
 function exportDeck(deck){
   const payload = { zariyaDeckExport: 1, name: deck.name, tags: deck.tags||[], cards: deck.cards.map(c=>({
@@ -2040,25 +2299,55 @@ function renderStudy(){
     '<div class="flip-face front '+(isPureUrdu(c.front)?'is-urdu urdu':'')+'" dir="auto">'+wrapUrduRuns(escapeHtml(c.front))+'</div>'+
     '<div class="flip-face back '+(isPureUrdu(c.back)?'is-urdu urdu':'')+'" dir="auto">'+wrapUrduRuns(escapeHtml(c.back))+'</div></div></div>'+
     (studyFlipped
-      ? '<div class="study-controls"><button class="sc-btn again" data-q="0">Again</button><button class="sc-btn" data-q="3">Hard</button><button class="sc-btn known" data-q="4">Good</button><button class="sc-btn known" data-q="5">Easy</button></div>'
-      : '<div class="study-controls"><button class="sc-btn" id="scFlip">Flip to grade</button></div>');
+      ? '<div class="study-controls study-grades">'
+        + '<button class="sc-btn again" data-q="0" type="button">Again<small>'+formatInterval(nextInterval(c,0))+'</small></button>'
+        + '<button class="sc-btn" data-q="3" type="button">Hard<small>'+formatInterval(nextInterval(c,3))+'</small></button>'
+        + '<button class="sc-btn known" data-q="4" type="button">Good<small>'+formatInterval(nextInterval(c,4))+'</small></button>'
+        + '<button class="sc-btn known" data-q="5" type="button">Easy<small>'+formatInterval(nextInterval(c,5))+'</small></button>'
+        + '</div>'
+      : '<div class="study-controls"><button class="sc-btn" id="scFlip" type="button">Flip to grade<small>space</small></button></div>');
   document.getElementById('flipCard').addEventListener('click', ()=>{ studyFlipped=!studyFlipped; renderStudy(); });
   document.getElementById('studyBack').addEventListener('click', renderDeckGrid);
   if(!studyFlipped){
     document.getElementById('scFlip').addEventListener('click', (e)=>{ e.stopPropagation(); studyFlipped=true; renderStudy(); });
   } else {
     area.querySelectorAll('[data-q]').forEach(btn=>{
-      btn.addEventListener('click', (e)=>{
-        e.stopPropagation();
-        const quality = parseInt(btn.dataset.q, 10);
-        const rc = deck.cards.find(x=>x.id===c.id) || c;
-        sm2Grade(rc, quality);
-        if(quality < 3) studyQueue.push(rc);
-        studyIndex++; studyFlipped=false; renderStudy();
-      });
+      btn.addEventListener('click', (e)=>{ e.stopPropagation(); gradeCurrentCard(parseInt(btn.dataset.q, 10)); });
     });
   }
 }
+function gradeCurrentCard(quality){
+  const deck = decks.find(d=>d.id===currentDeckId);
+  const c = studyQueue[studyIndex];
+  if(!deck || !c) return;
+  const rc = deck.cards.find(x=>x.id===c.id) || c;
+  sm2Grade(rc, quality);
+  if(quality < 3) studyQueue.push(rc);
+  studyIndex++; studyFlipped = false;
+  saveServerState();
+  updateDueBadge();
+  renderStudy();
+}
+document.addEventListener('keydown', (e)=>{
+  const view = document.getElementById('view-flashcards');
+  const area = document.getElementById('studyArea');
+  if(!view || !view.classList.contains('active') || !area || area.style.display === 'none') return;
+  if(e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = (e.target && e.target.tagName) || '';
+  if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if(e.key === ' ' || e.key === 'Enter'){
+    e.preventDefault();
+    if(!studyFlipped){ studyFlipped = true; renderStudy(); }
+    else gradeCurrentCard(4);
+    return;
+  }
+  if(!studyFlipped) return;
+  const grades = {'1':0, '2':3, '3':4, '4':5};
+  if(Object.prototype.hasOwnProperty.call(grades, e.key)){
+    e.preventDefault();
+    gradeCurrentCard(grades[e.key]);
+  }
+});
 const newDeckDialog = document.getElementById('newDeckDialog');
 const newDeckCards = document.getElementById('newDeckCards');
 function addDeckCardRow(front='', back='', existingCard=null){
@@ -2154,6 +2443,20 @@ function renderDeckTagFilterRow(){
 
 
 /* ============ QUIZ MODE ============ */
+const QUIZ_BEST_KEY = 'zariya_quiz_best_v1';
+function recordQuizScore(deckId, score, total){
+  if(!deckId || !total) return null;
+  const all = LS.get(QUIZ_BEST_KEY, {}) || {};
+  const prev = all[deckId];
+  const ratio = score / total;
+  const prevRatio = prev ? (prev.score / prev.total) : -1;
+  if(!prev || ratio > prevRatio){
+    all[deckId] = { score: score, total: total };
+    LS.set(QUIZ_BEST_KEY, all);
+    return all[deckId];
+  }
+  return prev;
+}
 function buildQuizQuestions(deck){
   const allOtherBacks = decks.flatMap(d=>d.cards).filter(c=>c.id).map(c=>c.back);
   const deckBacks = deck.cards.map(c=>c.back);
@@ -2181,8 +2484,10 @@ function renderQuiz(){
   const deck = decks.find(d=>d.id===currentDeckId);
   if(quizIndex >= quizQueue.length){
     const pct = quizQueue.length? Math.round(quizScore/quizQueue.length*100):0;
+    const best = recordQuizScore(currentDeckId, quizScore, quizQueue.length);
     area.innerHTML = '<h2 style="font-weight:700;">Quiz complete</h2>'+
       '<p style="color:var(--text-muted);margin-bottom:18px;">You scored <strong>'+quizScore+' / '+quizQueue.length+'</strong> ('+pct+'%).</p>'+
+      (best ? '<p style="color:var(--text-muted);margin-bottom:18px;">Best so far: <strong>'+best.score+' / '+best.total+'</strong></p>' : '')+
       '<div class="study-controls"><button class="sc-btn" id="quizRetry">Retry quiz</button><button class="btn primary" id="quizBackToDecks">Back to decks</button></div>';
     document.getElementById('quizRetry').addEventListener('click', ()=>startQuiz(currentDeckId));
     document.getElementById('quizBackToDecks').addEventListener('click', renderDeckGrid);
@@ -2501,3 +2806,35 @@ renderSearchConfig();
   show(items[0].dataset.settingsTarget);
 })();
 
+/* ============ GETTING STARTED SHORTCUTS ============ */
+document.querySelectorAll('[data-start]').forEach(button=>{
+  button.addEventListener('click', ()=>{
+    const target = button.dataset.start;
+    if(target === 'chat'){ switchView('chat'); document.getElementById('chat-input').focus(); }
+    if(target === 'note'){ switchView('notepad'); document.getElementById('newNoteBtn').click(); }
+    if(target === 'deck'){ switchView('flashcards'); document.getElementById('newDeckBtn').click(); }
+  });
+});
+
+/* ============ JUMP TO LATEST ============ */
+(function setupJumpToLatest(){
+  const scroller = document.getElementById('chat-scroll');
+  const button = document.getElementById('jumpLatestBtn');
+  if(!scroller || !button) return;
+  const sync = ()=>{
+    const away = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 160;
+    button.hidden = !away;
+  };
+  scroller.addEventListener('scroll', sync, { passive: true });
+  button.addEventListener('click', ()=>{
+    const top = scroller.scrollHeight;
+    if('scrollBehavior' in document.documentElement.style && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
+      scroller.scrollTo({ top: top, behavior: 'smooth' });
+    } else {
+      scroller.scrollTop = top;
+    }
+    window.setTimeout(()=>{ if(scroller.scrollTop < top - scroller.clientHeight - 4) scroller.scrollTop = top; }, 450);
+  });
+  if(window.MutationObserver) new MutationObserver(sync).observe(scroller, { childList: true, subtree: true });
+  sync();
+})();
