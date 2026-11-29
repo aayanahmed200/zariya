@@ -9,6 +9,7 @@ from webapp import security  # noqa: E402
 
 def client():
     security.reset_rate_limits()
+    security.reset_daily_quotas()
     return index.app.test_client()
 
 
@@ -64,3 +65,38 @@ def test_oversized_body_is_rejected_without_a_traceback():
                       headers={"Content-Type": "application/json"})
     assert response.status_code == 413
     assert "too large" in response.get_json()["error"].lower()
+
+
+def test_daily_quota_stops_after_its_limit():
+    quota = security.DailyQuota()
+    allowed = [quota.consume('chat:someone', 3) for _ in range(3)]
+    assert allowed == [(True, 2), (True, 1), (True, 0)]
+    assert quota.consume('chat:someone', 3) == (False, 0)
+    # Another identity keeps its own allowance.
+    assert quota.consume('chat:someone-else', 3)[0] is True
+
+
+def test_daily_quota_forgets_the_previous_day():
+    quota = security.DailyQuota()
+    assert quota.consume('chat:someone', 1)[0] is True
+    assert quota.consume('chat:someone', 1)[0] is False
+    quota._day = '1999-01-01'
+    assert quota.consume('chat:someone', 1)[0] is True
+
+
+def test_limits_endpoint_reports_todays_allowance():
+    c = client()
+    body = c.get('/api/limits').get_json()
+    assert body['period'] == 'day'
+    assert body['identity'] == 'guest'
+    assert set(body['limits']) == {'chat', 'voice', 'search', 'tools'}
+    for entry in body['limits'].values():
+        assert 0 <= entry['remaining'] <= entry['limit']
+
+
+def test_metered_route_sends_quota_headers():
+    c = client()
+    response = c.post('/api/tools/not-a-tool', json={'messages': [{'role': 'user', 'content': 'hi'}]})
+    assert response.status_code == 404
+    assert response.headers['X-Quota-Limit'] == '25'
+    assert response.headers['X-Quota-Remaining'] == '24'

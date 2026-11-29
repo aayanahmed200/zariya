@@ -634,6 +634,20 @@ function updateStorageUsage(){
     + ' · ' + noteCount + ' note' + (noteCount===1?'':'s')
     + ' · ' + deckCount + ' deck' + (deckCount===1?'':'s');
 }
+function updateAiUsage(){
+  const el = document.getElementById('aiUsage');
+  if(!el) return;
+  fetch('/api/limits', {headers:{'Accept':'application/json'}})
+    .then(response=> response.ok ? response.json() : null)
+    .then(data=>{
+      if(!data || !data.limits){ el.textContent=''; return; }
+      const l = data.limits;
+      el.textContent = 'Left today · ' + l.chat.remaining + '/' + l.chat.limit + ' messages'
+        + ' · ' + l.voice.remaining + '/' + l.voice.limit + ' voice'
+        + ' · ' + l.search.remaining + '/' + l.search.limit + ' search';
+    })
+    .catch(()=>{ el.textContent=''; });
+}
 function renderAccountUI(){
   const sbAvatar=document.getElementById('sbProfileAvatar');
   const sbName=document.getElementById('sbProfileName');
@@ -685,7 +699,7 @@ function switchView(name, opts){
   closeSidebarMobile();
   if(name==='notepad') renderNotesList();
   if(name==='flashcards') renderDeckGrid();
-  if(name==='settings'){ renderAccountUI(); updateStorageUsage(); }
+  if(name==='settings'){ renderAccountUI(); updateStorageUsage(); updateAiUsage(); }
   // Keep the URL in step so Back, Forward, refresh and shared links reopen
   // the same view instead of always dropping the visitor into chat.
   if(!(opts && opts.fromHistory) && name !== currentViewName){
@@ -1256,7 +1270,9 @@ async function respondTo(session){
     if(!res.ok || !res.body){
       let data={};
       try{ data=await res.json(); }catch(error){}
-      throw new Error(data.error || 'The free AI service returned an error.');
+      const err=new Error(data.error || 'The free AI service returned an error.');
+      if(data.limit) err.limitReached=true;
+      throw err;
     }
     const reader=res.body.getReader();
     const decoder=new TextDecoder();
@@ -1288,9 +1304,11 @@ async function respondTo(session){
     if(reply.trim()){
       reply += '\n\n---\n\n*The connection stopped before the full answer arrived. This is the partial response received so far.*';
     }else{
-      reply='The assistant is unavailable right now. '+(error.message || 'Please try again shortly.');
+      reply=error.limitReached ? error.message : 'The assistant is unavailable right now. '+(error.message || 'Please try again shortly.');
       const hint=document.getElementById('composerHint');
-      if(hint) hint.textContent='The assistant is busy right now. Your message is saved; try again shortly.';
+      if(hint) hint.textContent=error.limitReached
+        ? 'Today\'s free limit is used up. It resets at midnight UTC.'
+        : 'The assistant is busy right now. Your message is saved; try again shortly.';
     }
   }
   if(generation.stopped) return;

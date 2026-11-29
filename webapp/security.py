@@ -7,18 +7,20 @@ is recycled, which is enough to stop accidental hammering and casual abuse.
 
 Contents:
   * SlidingWindowLimiter -- bounded, thread-safe request counter.
-  * rate_limit()        -- per-route decorator (login, AI, writes).
+  * rate_limit()        -- per-route decorator (burst control per client).
+  * daily_quota()       -- per-route daily allowance per person/IP.
   * require_same_origin -- rejects cross-site writes (CSRF defence).
   * install()           -- security headers, CORS lockdown, JSON error shapes.
 """
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from functools import wraps
 from urllib.parse import urlparse
 
-from flask import jsonify, request
+from flask import g, jsonify, request, session
 from werkzeug.exceptions import HTTPException
 
 # Largest request body we accept. The workspace sync allows 2 MB of JSON and a
@@ -71,6 +73,129 @@ LIMITER = SlidingWindowLimiter()
 
 def reset_rate_limits() -> None:
     LIMITER.reset()
+
+
+QUOTA_LABELS = {
+    "chat": "AI messages",
+    "voice": "voice notes",
+    "search": "web searches",
+    "tools": "AI tool runs",
+}
+
+
+def client_identity() -> str:
+    """A stable key for one person: the signed-in account, else the client IP.
+
+    The subject is hashed so the limiter never holds an account identifier in
+    memory. Guests are grouped per address, which is as specific as an
+    unauthenticated request can be.
+    """
+    try:
+        subject = session.get("auth_subject")
+    except RuntimeError:  # no request context (tests, scripts)
+        subject = None
+    if isinstance(subject, str) and subject.strip():
+        digest = hashlib.sha256(subject.strip().casefold().encode("utf-8")).hexdigest()
+        return "user:" + digest[:32]
+    return "ip:" + client_ip()
+
+
+def seconds_until_reset(now: float | None = None) -> int:
+    """Seconds left until the daily counters roll over at midnight UTC."""
+    now = time.time() if now is None else now
+    return max(1, int(86400 - (now % 86400)))
+
+
+class DailyQuota:
+    """Counts one identity's daily use of each metered route.
+
+    Counters live in this process, like the sliding window above, so a
+    recycled function instance starts everyone from zero. That keeps the app
+    dependency-free while still stopping one visitor from spending the shared
+    free-model allowance in an afternoon.
+    """
+
+    def __init__(self, max_keys: int = 8192):
+        self._day = ""
+        self._counts: dict[str, int] = {}
+        self._lock = threading.Lock()
+        self._max_keys = max_keys
+
+    def consume(self, key: str, limit: int) -> tuple[bool, int]:
+        """Record one use. Returns (allowed, remaining_after_this_call)."""
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        with self._lock:
+            if today != self._day:
+                self._day = today
+                self._counts.clear()
+            used = self._counts.get(key, 0)
+            if used >= limit:
+                return False, 0
+            self._counts[key] = used + 1
+            if len(self._counts) > self._max_keys:
+                # Drop the oldest key so a rotating address cannot grow memory.
+                self._counts.pop(next(iter(self._counts)), None)
+            return True, max(0, limit - used - 1)
+
+    def remaining(self, key: str, limit: int) -> int:
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        with self._lock:
+            if today != self._day:
+                return limit
+            return max(0, limit - self._counts.get(key, 0))
+
+    def reset(self) -> None:
+        with self._lock:
+            self._day = ""
+            self._counts.clear()
+
+
+QUOTA = DailyQuota()
+
+
+def reset_daily_quotas() -> None:
+    QUOTA.reset()
+
+
+def quota_remaining(name: str, limit: int) -> int:
+    return QUOTA.remaining(f"{name}:{client_identity()}", limit)
+
+
+def _quota_headers(limit: int, remaining: int) -> dict[str, str]:
+    return {
+        "X-Quota-Limit": str(limit),
+        "X-Quota-Remaining": str(remaining),
+        "X-Quota-Reset": str(seconds_until_reset()),
+    }
+
+
+def daily_quota(name: str, limit: int):
+    """Allow `limit` uses of a metered route per person per UTC day."""
+
+    def decorator(view):
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            allowed, remaining = QUOTA.consume(f"{name}:{client_identity()}", limit)
+            g.quota_headers = _quota_headers(limit, remaining)
+            if not allowed:
+                label = QUOTA_LABELS.get(name, "requests")
+                response = jsonify({
+                    "error": (
+                        f"You've reached today's limit of {limit} {label}. "
+                        "It resets at midnight UTC."
+                    ),
+                    "limit": limit,
+                    "remaining": 0,
+                    "resetsInSeconds": seconds_until_reset(),
+                })
+                response.status_code = 429
+                response.headers["Retry-After"] = str(seconds_until_reset())
+                return response
+            return view(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 def rate_limit(name: str, limit: int, window: float = 60.0):
@@ -166,6 +291,9 @@ def install(app) -> None:
         # future change might add, and keep the app same-origin only.
         response.headers.pop("Access-Control-Allow-Origin", None)
         response.headers.pop("Access-Control-Allow-Credentials", None)
+        # Surface today's allowance whenever a metered route was reached.
+        for header, value in getattr(g, "quota_headers", {}).items():
+            response.headers.setdefault(header, value)
         return response
 
     @app.errorhandler(HTTPException)

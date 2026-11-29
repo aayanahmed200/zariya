@@ -60,6 +60,10 @@ security.install(app)
 GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY", "")
 GOOGLE_CX = os.environ.get("GOOGLE_CX", "")
 
+# Daily allowances for the routes that spend the shared hosted-model quota.
+# They sit on top of the short burst limits in security.rate_limit().
+DAILY_LIMITS = {"chat": 60, "voice": 15, "search": 20, "tools": 25}
+
 # Supabase credentials are server-only. Prefer the new sb_secret_* key; the
 # legacy service-role JWT remains supported for existing projects.
 SUPABASE_STORE = supabase_store.SupabaseWorkspaceStore(
@@ -255,6 +259,7 @@ MAX_TRANSCRIPTION_BYTES = 2_500_000
 @app.route("/api/transcribe", methods=["POST"])
 @security.require_same_origin
 @security.rate_limit('transcribe', 8, 60)
+@security.daily_quota('voice', DAILY_LIMITS['voice'])
 def transcribe():
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
@@ -310,6 +315,7 @@ def transcribe():
 @app.route("/api/chat", methods=["POST"])
 @security.require_same_origin
 @security.rate_limit('chat', 30, 60)
+@security.daily_quota('chat', DAILY_LIMITS['chat'])
 def chat():
     body = request.get_json(silent=True) or {}
     messages, err, err_status = _normalize_messages(body.get("messages"))
@@ -346,6 +352,7 @@ def _sse(data):
 @app.route("/api/chat/stream", methods=["POST"])
 @security.require_same_origin
 @security.rate_limit('chat_stream', 30, 60)
+@security.daily_quota('chat', DAILY_LIMITS['chat'])
 def chat_stream():
     """Stream hosted model output or send a clear provider error to the client."""
     body = request.get_json(silent=True) or {}
@@ -410,6 +417,7 @@ def feedback():
 @app.route("/api/search", methods=["POST"])
 @security.require_same_origin
 @security.rate_limit('search', 20, 60)
+@security.daily_quota('search', DAILY_LIMITS['search'])
 def web_search():
     body = request.get_json(silent=True) or {}
     query = body.get("query", "").strip()
@@ -445,6 +453,20 @@ def web_search():
 # ---------------------------------------------------------------------------
 # Notes / Flashcards / Sessions -- simple per-user JSON storage
 # ---------------------------------------------------------------------------
+@app.route("/api/limits", methods=["GET"])
+def api_limits():
+    """Report today's remaining allowance so the UI can show it."""
+    return jsonify({
+        "period": "day",
+        "resetsInSeconds": security.seconds_until_reset(),
+        "identity": "account" if _signed_in_subject() else "guest",
+        "limits": {
+            name: {"limit": limit, "remaining": security.quota_remaining(name, limit)}
+            for name, limit in DAILY_LIMITS.items()
+        },
+    })
+
+
 @app.route("/api/state", methods=["GET"])
 def get_state():
     if SUPABASE_STORE.configured:
@@ -556,6 +578,7 @@ def _parse_flashcard_json(raw: str) -> list[dict]:
 @app.route("/api/tools/<name>", methods=["POST"])
 @security.require_same_origin
 @security.rate_limit('tools', 30, 60)
+@security.daily_quota('tools', DAILY_LIMITS['tools'])
 def run_tool(name):
     body = request.get_json(silent=True) or {}
     raw_messages = body.get("messages", [])
