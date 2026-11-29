@@ -26,7 +26,7 @@
   --font:'DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
   --serif:'Lora',Georgia,serif;
   --mono:'IBM Plex Mono',monospace;
-  --urdu:'Noto Sans Arabic',sans-serif;
+  --urdu:'Noto Nastaliq Urdu','Noto Sans Arabic',serif;
 }
 [data-theme="dark"]{
   color-scheme:dark;
@@ -863,7 +863,7 @@ body{direction:ltr;text-align:left;background:var(--bg);color:var(--text)}
 .note-save-status.warning{color:var(--danger)}
 
 /* Zariya readability and interaction polish */
-:root{--urdu:'Noto Sans Arabic',sans-serif;--ui-press:color-mix(in srgb,var(--accent) 11%,var(--surface))}
+:root{--urdu:'Noto Nastaliq Urdu','Noto Sans Arabic',serif;--ui-press:color-mix(in srgb,var(--accent) 11%,var(--surface))}
 .urdu,[dir="rtl"]{font-family:var(--urdu);direction:rtl;text-align:right;line-height:1.85;font-weight:500;font-size:1.06em}
 #chat-input[dir="rtl"],#note-title-input[dir="rtl"],#note-body-input[dir="rtl"]{font-family:var(--urdu);font-size:17px;line-height:1.8;text-align:right}
 .bubble.is-urdu{font-family:var(--urdu);font-size:1.14em;line-height:1.95;font-weight:500;direction:rtl;text-align:right}
@@ -1884,3 +1884,12 @@ body.sb-collapsed .new-chat-btn{margin-top:12px}
   .composer-btn{width:38px;height:38px}
   .voice-dropdown-trigger{height:34px}
 }
+
+/* ---------- Urdu in Noto Nastaliq: bigger line boxes, since the script hangs deep ---------- */
+.urdu,[dir="rtl"]{line-height:2.5}
+.bubble.is-urdu{line-height:2.5;font-size:1.3em;padding-block:3px}
+.urdu{font-size:1.14em}
+.empty-hero .urdu-line{font-size:1.5rem;line-height:2.5;margin:0 0 -4px}
+#view-chat.empty-chat .empty-hero .urdu-line{font-size:clamp(23px,2.3vw,29px);line-height:2.45;color:var(--text);margin:0 0 8px;text-align:center}
+#chat-input[dir="rtl"],#note-title-input[dir="rtl"],#note-body-input[dir="rtl"]{font-size:17px;line-height:2.5;padding-block:4px}
+.voice-dropdown-menu button span[lang="ur"]{font:500 16px/2.45 var(--urdu)}

@@ -725,15 +725,17 @@ def test_microphone_uses_recorded_wav_and_custom_accessible_language_dropdown():
     assert "Transcript ready. Review it, then press send." in source
 
 
-def test_urdu_uses_readable_noto_sans_arabic_and_transcription_cost_is_disclosed():
+def test_urdu_uses_nastaliq_with_fallback_and_transcription_cost_is_disclosed():
     html = (ROOT / "webapp" / "templates" / "index.html").read_text(encoding="utf-8")
     css = (ROOT / "webapp" / "static" / "style.css").read_text(encoding="utf-8")
+    assert "Noto+Nastaliq+Urdu" in html
     assert "Noto+Sans+Arabic" in html
     assert "English and Urdu voice transcription" in html
     assert "browser's speech engine" in html
-    assert "Noto Sans Arabic" in css
-    assert "line-height:1.85" in css
-    assert "Noto Nastaliq Urdu" not in css
+    assert "--urdu:'Noto Nastaliq Urdu','Noto Sans Arabic',serif;" in css
+    # Nastaliq ink runs ~2.4x the font size, so Urdu needs the taller line boxes.
+    assert "line-height:2.45" in css
+    assert ".bubble.is-urdu{line-height:2.5" in css
 
 
 def test_transparent_favicon_is_used_by_page_and_manifest():
