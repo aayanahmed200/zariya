@@ -549,11 +549,8 @@ function resolvedTheme(){
 function applyUiPrefs(){
   const theme = resolvedTheme();
   document.documentElement.setAttribute('data-theme', theme);
-  if(mediaPrefersDark && !mediaPrefersDark.__zariyaBound){
-    mediaPrefersDark.__zariyaBound = true;
-    const onSchemeChange = ()=>{ if(uiPrefs.theme==='system') applyUiPrefs(); };
-    if(mediaPrefersDark.addEventListener) mediaPrefersDark.addEventListener('change', onSchemeChange);
-    else if(mediaPrefersDark.addListener) mediaPrefersDark.addListener(onSchemeChange);
+  if(mediaPrefersDark){
+    mediaPrefersDark.onchange = ()=>{ if(uiPrefs.theme==='system') applyUiPrefs(); };
   }
   applyWorkspaceAvatar();
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
@@ -627,7 +624,7 @@ function updateStorageUsage(){
   const el = document.getElementById('storageUsage');
   if(!el) return;
   let bytes = 0;
-  try{ bytes = new Blob([JSON.stringify(state || {})]).size; }catch(error){ bytes = 0; }
+  try{ bytes = new Blob([JSON.stringify({sessions, notes, decks})]).size; }catch(error){ bytes = 0; }
   const kb = bytes / 1024;
   const size = kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(kb)) + ' KB';
   const chatCount = sessions.length;
@@ -687,7 +684,7 @@ function switchView(name, opts){
   document.getElementById('quickTools').style.display = name==='chat' ? '' : 'none';
   closeSidebarMobile();
   if(name==='notepad') renderNotesList();
-  if(name==='flashcards'){ renderDeckGrid(); updateDueBadge(); }
+  if(name==='flashcards') renderDeckGrid();
   if(name==='settings'){ renderAccountUI(); updateStorageUsage(); }
   // Keep the URL in step so Back, Forward, refresh and shared links reopen
   // the same view instead of always dropping the visitor into chat.
@@ -726,9 +723,8 @@ document.getElementById('sbScrim').addEventListener('click', closeSidebarMobile)
 document.addEventListener('keydown', event=>{ if(event.key === 'Escape') closeSidebarMobile(); });
 
 /* ============ TOASTS (used for undo) ============ */
-let toastDismisser = null;
 function undeleteItem(kind, id){
-  if(!kind || !id) return;
+  if(!id) return;
   try{
     const key = localWorkspaceStateKey();
     const previous = LS.get(key, null);
@@ -739,8 +735,12 @@ function undeleteItem(kind, id){
 }
 function showToast(message, actionLabel, onAction){
   let host = document.getElementById('toastHost');
-  if(!host){ host = document.createElement('div'); host.id='toastHost'; host.className='toast-host'; document.body.appendChild(host); }
-  if(toastDismisser) toastDismisser();
+  if(!host){
+    host = document.createElement('div');
+    host.id = 'toastHost';
+    host.className = 'toast-host';
+    document.body.appendChild(host);
+  }
   host.innerHTML = '';
   const toast = document.createElement('div');
   toast.className = 'toast';
@@ -749,31 +749,16 @@ function showToast(message, actionLabel, onAction){
   text.className = 'toast-text';
   text.textContent = message;
   toast.appendChild(text);
-  let timer = null;
-  const dismiss = ()=>{
-    if(timer) clearTimeout(timer);
-    toast.classList.add('leaving');
-    window.setTimeout(()=>{ if(toast.isConnected) toast.remove(); if(toastDismisser===dismiss) toastDismisser=null; }, 180);
-  };
   if(actionLabel && typeof onAction === 'function'){
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'toast-action';
     action.textContent = actionLabel;
-    action.addEventListener('click', ()=>{ dismiss(); onAction(); });
+    action.addEventListener('click', ()=>{ toast.remove(); onAction(); });
     toast.appendChild(action);
   }
-  const close = document.createElement('button');
-  close.type = 'button';
-  close.className = 'toast-close';
-  close.setAttribute('aria-label','Dismiss');
-  close.textContent = '×';
-  close.addEventListener('click', dismiss);
-  toast.appendChild(close);
   host.appendChild(toast);
-  toastDismisser = dismiss;
-  timer = window.setTimeout(dismiss, 9000);
-  return dismiss;
+  window.setTimeout(()=>toast.remove(), 9000);
 }
 
 /* ============ SESSIONS ============ */
@@ -2145,6 +2130,7 @@ function updateDueBadge(){
 
 /* ============ FLASHCARDS ============ */
 function renderDeckGrid(){
+  updateDueBadge();
   document.getElementById('studyArea').style.display='none';
   document.getElementById('quizArea').style.display='none';
   const grid = document.getElementById('deckGrid'); grid.style.display='grid'; grid.innerHTML='';
@@ -2329,16 +2315,15 @@ function gradeCurrentCard(quality){
   renderStudy();
 }
 document.addEventListener('keydown', (e)=>{
-  const view = document.getElementById('view-flashcards');
-  const area = document.getElementById('studyArea');
-  if(!view || !view.classList.contains('active') || !area || area.style.display === 'none') return;
-  if(e.metaKey || e.ctrlKey || e.altKey) return;
+  const card = document.getElementById('flipCard');
+  if(!card || !card.offsetParent || e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = (e.target && e.target.tagName) || '';
   if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if(e.key === ' ' || e.key === 'Enter'){
     e.preventDefault();
-    if(!studyFlipped){ studyFlipped = true; renderStudy(); }
-    else gradeCurrentCard(4);
+    if(studyFlipped){ gradeCurrentCard(4); return; }
+    studyFlipped = true;
+    renderStudy();
     return;
   }
   if(!studyFlipped) return;
@@ -2826,15 +2811,7 @@ document.querySelectorAll('[data-start]').forEach(button=>{
     button.hidden = !away;
   };
   scroller.addEventListener('scroll', sync, { passive: true });
-  button.addEventListener('click', ()=>{
-    const top = scroller.scrollHeight;
-    if('scrollBehavior' in document.documentElement.style && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
-      scroller.scrollTo({ top: top, behavior: 'smooth' });
-    } else {
-      scroller.scrollTop = top;
-    }
-    window.setTimeout(()=>{ if(scroller.scrollTop < top - scroller.clientHeight - 4) scroller.scrollTop = top; }, 450);
-  });
-  if(window.MutationObserver) new MutationObserver(sync).observe(scroller, { childList: true, subtree: true });
+  button.addEventListener('click', ()=>{ scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'instant' }); sync(); });
+  new MutationObserver(sync).observe(scroller, { childList: true, subtree: true });
   sync();
 })();
