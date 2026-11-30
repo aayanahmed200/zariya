@@ -1365,7 +1365,7 @@ body.sb-collapsed .new-chat-btn{margin-top:12px}
 .theme-opt.active,.theme-opt.active:hover{background:var(--surface);color:var(--text);box-shadow:var(--shadow-soft)}
 
 /* ---------- No idle micro-copy under the composer ---------- */
-.composer-footer:has(> #composerHint:empty){display:none}
+.composer-footer:has(> #composerHint:empty):has(> #composerQuota[hidden]){display:none}
 
 /* ---------- Tablet widths: the docked rail must not squeeze the panes ---------- */
 @media(min-width:921px) and (max-width:1180px){
@@ -1518,3 +1518,10 @@ body.sb-collapsed .sb-sessions{display:none}
 }
 /* Response style menu is placed against the viewport so it never opens off-screen. */
 .response-preset-menu{position:fixed;left:auto;right:auto;top:auto;bottom:auto;width:252px;z-index:320;max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain}
+
+/* ---------- Composer: remaining free messages, and a send button that stops at the limit ---------- */
+.composer-quota{font-size:11px;line-height:1.5;color:var(--muted);margin-left:auto;text-align:right}
+.composer-quota.out{color:var(--text-soft);font-weight:650}
+@media(max-width:700px){
+  .composer-quota{font-size:10.5px}
+}

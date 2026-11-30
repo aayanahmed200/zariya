@@ -54,6 +54,7 @@ let shouldListen = false;
 let isQuickToolBusy = false;
 let activeGeneration = null;
 let generationSequence = 0;
+let chatQuota = null; // {limit, remaining} for today's free messages
 let serverConfig = {
   hostedMode:false, aiConfigured:false, aiAvailable:false,
   aiProvider:'Kilo AI Gateway', aiStatus:'Checking hosted AI…',
@@ -648,6 +649,52 @@ function updateAiUsage(){
     })
     .catch(()=>{ el.textContent=''; });
 }
+
+/* ---------- Composer: how many free messages are left today ---------- */
+const LOW_QUOTA_THRESHOLD = 10;
+function quotaWords(left){
+  return left + (left === 1 ? ' free message left today' : ' free messages left today');
+}
+function setChatQuota(limit, remaining){
+  if(typeof remaining !== 'number' || !isFinite(remaining)) return;
+  const knownLimit = typeof limit === 'number' && isFinite(limit) && limit > 0
+    ? limit
+    : (chatQuota && chatQuota.limit ? chatQuota.limit : null);
+  chatQuota = {limit: knownLimit, remaining: Math.max(0, Math.floor(remaining))};
+  renderComposerQuota();
+}
+function renderComposerQuota(){
+  const el = document.getElementById('composerQuota');
+  if(el){
+    const quota = chatQuota;
+    if(!quota || quota.remaining > LOW_QUOTA_THRESHOLD){
+      el.hidden = true;
+      el.textContent = '';
+      el.classList.remove('out');
+    }else if(quota.remaining <= 0){
+      el.hidden = false;
+      el.textContent = 'Daily free messages used up. It resets at midnight UTC.';
+      el.classList.add('out');
+    }else{
+      el.hidden = false;
+      el.textContent = quotaWords(quota.remaining);
+      el.classList.remove('out');
+    }
+  }
+  if(sendBtn && sendBtn.dataset.mode !== 'stop'){
+    sendBtn.title = chatQuota && chatQuota.remaining <= 0 ? 'Daily free message limit reached' : '';
+  }
+  syncSendState();
+}
+function refreshChatQuota(){
+  fetch('/api/limits', {headers:{'Accept':'application/json'}, cache:'no-store'})
+    .then(response=> response.ok ? response.json() : null)
+    .then(data=>{
+      const quota = data && data.limits && data.limits.chat;
+      if(quota) setChatQuota(quota.limit, quota.remaining);
+    })
+    .catch(()=>{});
+}
 function renderAccountUI(){
   const sbAvatar=document.getElementById('sbProfileAvatar');
   const sbName=document.getElementById('sbProfileName');
@@ -1169,7 +1216,11 @@ const input = document.getElementById('chat-input');
 const sendBtn = document.getElementById('sendBtn');
 const SEND_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
 const STOP_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>';
-function syncSendState(){ if(isGenerating) return; sendBtn.disabled = input.value.trim().length===0 || shouldListen; }
+function syncSendState(){
+  if(isGenerating) return;
+  const outOfMessages = !!(chatQuota && chatQuota.remaining <= 0);
+  sendBtn.disabled = input.value.trim().length===0 || shouldListen || outOfMessages;
+}
 input.addEventListener('input', ()=>{
   syncUrduInput(input);
   input.style.height='auto';
@@ -1267,6 +1318,12 @@ async function respondTo(session){
       }),
       signal:generation.controller.signal
     });
+    // The server reports the exact remaining allowance on every metered reply.
+    if(res.headers.has('X-Quota-Remaining')){
+      const remaining = Number(res.headers.get('X-Quota-Remaining'));
+      const limit = Number(res.headers.get('X-Quota-Limit'));
+      setChatQuota(limit, remaining);
+    }
     if(!res.ok || !res.body){
       let data={};
       try{ data=await res.json(); }catch(error){}
@@ -2639,6 +2696,11 @@ function downloadFile(filename, content, type='text/plain;charset=utf-8'){
   renderAccountUI();
   renderSessionList();
   renderChat();
+  refreshChatQuota();
+  // Allowances reset at midnight UTC, so re-check when the tab comes back.
+  document.addEventListener('visibilitychange', ()=>{
+    if(!document.hidden) refreshChatQuota();
+  });
   const initialView=(window.location.hash||'').replace('#','');
   if(initialView && initialView!=='chat') switchView(initialView, {fromHistory:true});
 })();
